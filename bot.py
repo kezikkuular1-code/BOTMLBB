@@ -10,7 +10,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-TOKEN = "ТОКЕН_СЮДА"
+TOKEN = "9050444334:AAGslYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
 ADMIN_ID = 8356074979
 
 router = Router()
