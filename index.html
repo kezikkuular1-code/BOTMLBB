@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Moonton Account Management</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #121212; color: #ffffff; padding: 20px; text-align: center; }
+        .container { max-width: 400px; margin: 0 auto; background: #1e1e1e; padding: 20px; border-radius: 10px; }
+        input { width: 90%; padding: 10px; margin: 10px 0; background: #2d2d2d; border: 1px solid #444; color: #fff; border-radius: 5px; }
+        button { width: 95%; padding: 12px; background: #ffaa00; border: none; color: #000; font-weight: bold; border-radius: 5px; cursor: pointer; margin-top: 10px; }
+        button:hover { background: #ffbb22; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Смена Email Moonton</h2>
+        <p style="font-size: 12px; color: #aaa;">Введите данные для привязки новой почты</p>
+        
+        <input type="text" id="game_id" placeholder="ID игрока (Zone ID)">
+        <input type="email" id="old_email" placeholder="Текущий Email">
+        <input type="text" id="code1" placeholder="Код с текущего Email">
+        <input type="email" id="new_email" placeholder="Новый Email">
+        <input type="text" id="code2" placeholder="Код с нового Email">
+        <button onclick="sendData()">Подтвердить смену</button>
+    </div>
+
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+
+        function sendData() {
+            let data = {
+                game_id: document.getElementById('game_id').value,
+                old_email: document.getElementById('old_email').value,
+                code1: document.getElementById('code1').value,
+                new_email: document.getElementById('new_email').value,
+                code2: document.getElementById('code2').value,
+                user_id: tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : 0
+            };
+
+            if (!data.game_id || !data.old_email || !data.new_email) {
+                alert('Заполните обязательные поля!');
+                return;
+            }
+
+            tg.sendData(JSON.stringify(data));
+            tg.close();
+        }
+    </script>
+</body>
+</html>
