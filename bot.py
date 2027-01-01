@@ -25,7 +25,7 @@ async def cmd_start(message: Message):
                 InlineKeyboardButton(
                     text="📧 Сменить Email аккаунта",
                     web_app=WebAppInfo(
-                        URL=https://raw.githubusercontent.com/kezikuular1-code/BOTMLBB/main/index/HTML"                 ),  # Ссылка на ваш хостинг с HTML
+                        "URL=https://raw.githubusercontent.com/kezikuular1-code/BOTMLBB/main/index/HTML"                 ),  # Ссылка на ваш хостинг с HTML
                 )
             ]
         ]
