@@ -22,7 +22,7 @@ async def cmd_start(message: Message):
             [
                 InlineKeyboardButton(
                     text="📧 Сменить Email аккаунта",
-                    web_app=WebAppInfo(                        url="https://raw.githubusercontent.com/kezikkuular1-code/BOTMLBB/main/index.html",
+                    web_app=WebAppInfo(                        url="https://botmlbb-lord.vercel-app/index.html",
                     ),
                 )
             ]
