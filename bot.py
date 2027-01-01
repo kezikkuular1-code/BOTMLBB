@@ -11,7 +11,7 @@ from aiogram.types import (
 )
 
 # НАСТРОЙКИ
-TOKEN = 9050444334:AAE0t8zk-3Rs069p-u60hWBBherzVsk3hEI
+TOKEN = "9050444334:AAGslYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
 ADMIN_ID = 8356074979
 
 router = Router()
