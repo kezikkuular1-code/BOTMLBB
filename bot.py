@@ -8,7 +8,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Message
 
-API_TOKEN = "9050444334:AAE0t8zk-3Rs069p-u60hWBBherzVsk3hEI"
+API_TOKEN = "9050444334:AAGslYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
 ADMIN_ID = 8356074979
 
 logging.basicConfig(level=logging.INFO)
