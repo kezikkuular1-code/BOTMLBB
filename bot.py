@@ -8,7 +8,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Message
 
-API_TOKEN = "9050444334:AAGsIYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
+API_TOKEN = "9050444334:AAFTllKGNCl18CtOtLRBNruY3KAtiW05UBQ"
 ADMIN_ID = 8356074979
 ALLOWED_IDS = [8356074979]  # кому можно пользоваться ботом
 
