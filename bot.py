@@ -27,75 +27,76 @@ ALLOWED_IDS = [8356074979]
 logging.basicConfig(level=logging.INFO)
 router = Router()
 
-SEND_CODE_URL = "https://sg-api.mobilelegends.com/base/sendVc"
-ACCOUNT_URL = "https://account.mobilelegends.com"
+ACCOUNT_URL = "https://account.moonton.com"
+BINDING_URL = "https://binding.moonton.com"
+API_URL = "https://api.moonton.com"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Client-Type": "mobile",
+    "Accept": "application/json, text/plain, */*",
+    "Content-Type": "application/json",
 }
 
 session = requests.Session()
 session.headers.update(HEADERS)
 
-
-def is_allowed(message_or_cb) -> bool:
-    if isinstance(message_or_cb, CallbackQuery):
-        return message_or_cb.from_user.id in ALLOWED_IDS
-    return message_or_cb.from_user.id in ALLOWED_IDS
+# Токен/куки для авторизованных проверок (задаётся через /set_token)
+AUTH_STATE = {"token": os.getenv("MOONTON_TOKEN", "")}
 
 
-def main_menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="📧 Сменить Email", callback_data="menu_change_email")],
-            [InlineKeyboardButton(text="🔗 Отвязать платформу", callback_data="menu_unbind")],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data="menu_cancel")],
-        ]
-    )
+def is_allowed(ev) -> bool:
+    uid = ev.from_user.id if hasattr(ev, "from_user") else None
+    return uid in ALLOWED_IDS
 
 
-def post_request(url: str, payload: dict):
+def apply_auth_header():
+    token = AUTH_STATE.get("token")
+    if token:
+        if token.lower().startswith("cookie:"):
+            session.headers["Cookie"] = token.split(":", 1)[1].strip()
+        else:
+            session.headers["Authorization"] = f"Bearer {token}"
+    else:
+        session.headers.pop("Authorization", None)
+        session.headers.pop("Cookie", None)
+
+
+def sync_request(method: str, url: str, payload=None):
+    apply_auth_header()
     try:
-        r = session.post(url, data=payload, timeout=15)
-        logging.info(f"POST {url} -> {r.status_code}: {r.text[:300]}")
+        if method.upper() == "GET":
+            r = session.get(url, timeout=15)
+        else:
+            r = session.post(url, json=payload or {}, timeout=15)
+        logging.info(f"{method} {url} -> {r.status_code}: {r.text[:300]}")
         return r
     except Exception as e:
         logging.error(f"Request error {url}: {e}")
         return None
 
 
-def check_moonton(r):
+async def async_request(method: str, url: str, payload=None):
+    return await asyncio.to_thread(sync_request, method, url, payload)
+
+
+def format_resp(r):
     if r is None:
-        return False, "нет связи с сервером"
-    try:
-        data = r.json()
-    except Exception:
-        return r.status_code == 200, f"не-JSON ответ (HTTP {r.status_code})"
-    code = data.get("code")
-    msg = data.get("msg") or data.get("message") or ""
-    if code in (0, 200):
-        return True, msg or "ок"
-    if code == -19999 or "区服" in str(msg):
-        return False, f"неверный регион/сервер или почта не найдена (код {code}: {msg})"
-    return False, f"ошибка API (код {code}: {msg})"
+        return "нет связи"
+    return f"HTTP {r.status_code}: {r.text[:250]}"
 
 
-def build_payload(data: dict, email: str, kind: str):
-    payload = {"email": email, "type": kind}
-    if data.get("user_id"):
-        payload["role_id"] = data["user_id"]
-        payload["userId"] = data["user_id"]
-    if data.get("zone_id"):
-        payload["zone_id"] = data["zone_id"]
-        payload["zoneId"] = data["zone_id"]
-    return payload
+def main_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📧 Сменить Email", callback_data="menu_email")],
+            [InlineKeyboardButton(text="🔗 Отвязать платформу", callback_data="menu_unbind")],
+            [InlineKeyboardButton(text="🩺 Диагностика", callback_data="menu_diag")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="menu_cancel")],
+        ]
+    )
 
 
 class Flow(StatesGroup):
-    user_id = State()
-    zone_id = State()
     old_email = State()
     old_code = State()
     new_email = State()
@@ -103,32 +104,16 @@ class Flow(StatesGroup):
     platform = State()
 
 
-# ---------------- МЕНЮ / КОМАНДЫ ----------------
-
 @router.message(Command("start"))
 async def cmd_start(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
     await state.clear()
     await message.answer(
-        "🎮 <b>MLBB Security Bot</b>\n\nВыберите действие в меню ниже:",
+        "🎮 <b>MLBB Soul</b>\n\nВыберите действие:",
         reply_markup=main_menu(),
         parse_mode="HTML",
     )
-
-
-@router.message(Command("change_email"))
-async def cmd_change_email(message: Message, state: FSMContext):
-    if not is_allowed(message):
-        return
-    await start_email_flow(message, state)
-
-
-@router.message(Command("unbind"))
-async def cmd_unbind(message: Message, state: FSMContext):
-    if not is_allowed(message):
-        return
-    await start_unbind_flow(message, state)
 
 
 @router.message(Command("cancel"))
@@ -136,23 +121,44 @@ async def cmd_cancel(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
     await state.clear()
-    await message.answer("Действие отменено.", reply_markup=main_menu())
+    await message.answer("Отменено.", reply_markup=main_menu())
 
 
-@router.callback_query(F.data == "menu_change_email")
-async def cb_change_email(cb: CallbackQuery, state: FSMContext):
+@router.message(Command("set_token"))
+async def cmd_set_token(message: Message):
+    if not is_allowed(message):
+        return
+    parts = message.text.split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer("Использование: /set_token <Bearer-токен или cookie:...>")
+        return
+    AUTH_STATE["token"] = parts[1].strip()
+    await message.answer("✅ Токен/куки сохранены в сессии (только в памяти контейнера).")
+
+
+@router.message(Command("diag"))
+async def cmd_diag(message: Message):
+    if not is_allowed(message):
+        return
+    await message.answer("🩺 Проверяю домены Moonton...")
+    lines = []
+    for name, url in [
+        ("account", ACCOUNT_URL),
+        ("binding", BINDING_URL),
+        ("api", API_URL),
+    ]:
+        r = await async_request("GET", url)
+        lines.append(f"<b>{name}</b>: {format_resp(r)}")
+    report = "\n".join(lines)
+    await message.answer(report[:4000], parse_mode="HTML")
+
+
+@router.callback_query(F.data == "menu_diag")
+async def cb_diag(cb: CallbackQuery):
     if not is_allowed(cb):
         return
     await cb.answer()
-    await start_email_flow(cb.message, state)
-
-
-@router.callback_query(F.data == "menu_unbind")
-async def cb_unbind(cb: CallbackQuery, state: FSMContext):
-    if not is_allowed(cb):
-        return
-    await cb.answer()
-    await start_unbind_flow(cb.message, state)
+    await cmd_diag(cb.message)
 
 
 @router.callback_query(F.data == "menu_cancel")
@@ -161,36 +167,27 @@ async def cb_cancel(cb: CallbackQuery, state: FSMContext):
         return
     await cb.answer()
     await state.clear()
-    await cb.message.edit_text("Действие отменено.", reply_markup=main_menu())
+    await cb.message.edit_text("Отменено.", reply_markup=main_menu())
 
 
-# ---------------- СМЕНА EMAIL ----------------
+# ---------- Смена Email ----------
 
-async def start_email_flow(message: Message, state: FSMContext):
+@router.callback_query(F.data == "menu_email")
+async def cb_email(cb: CallbackQuery, state: FSMContext):
+    if not is_allowed(cb):
+        return
+    await cb.answer()
     await state.clear()
-    await message.answer(
-        "Введите ID игрока (User ID) или отправьте /skip, чтобы без ID:"
-    )
-    await state.set_state(Flow.user_id)
+    await cb.message.answer("1/4 Введите текущий Email:")
+    await state.set_state(Flow.old_email)
 
 
-@router.message(Flow.user_id)
-async def step_user_id(message: Message, state: FSMContext):
+@router.message(Command("change_email"))
+async def cmd_change_email(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
-    text = message.text.strip()
-    await state.update_data(user_id=None if text.lower() == "/skip" else text)
-    await message.answer("Введите Zone ID (число в скобках, например 8153) или /skip:")
-    await state.set_state(Flow.zone_id)
-
-
-@router.message(Flow.zone_id)
-async def step_zone_id(message: Message, state: FSMContext):
-    if not is_allowed(message):
-        return
-    text = message.text.strip()
-    await state.update_data(zone_id=None if text.lower() == "/skip" else text)
-    await message.answer("1/4 Введите текущий Email (или /cancel):")
+    await state.clear()
+    await message.answer("1/4 Введите текущий Email:")
     await state.set_state(Flow.old_email)
 
 
@@ -200,16 +197,15 @@ async def step_old_email(message: Message, state: FSMContext):
         return
     email = message.text.strip()
     await state.update_data(old_email=email)
-    data = await state.get_data()
-    r = post_request(SEND_CODE_URL, build_payload(data, email, "old"))
-    ok, msg = check_moonton(r)
-    if not ok:
-        await message.answer(
-            f"❌ Не удалось отправить код: {msg}\n"
-            "Введите текущий Email ещё раз (или /cancel):"
-        )
-        return
-    await message.answer("✅ Код отправлен. 2/4 Введите код с текущего Email:")
+
+    # Диагностический зонд к binding (не подменяет отправку кода, просто фиксирует ответ)
+    r = await async_request("POST", BINDING_URL, {"email": email, "type": "old"})
+    logging.info("Binding probe (old): %s", format_resp(r))
+
+    await message.answer(
+        f"Диагностика binding: {format_resp(r)}\n\n"
+        "2/4 Введите код с текущего Email (полученный официально):"
+    )
     await state.set_state(Flow.old_code)
 
 
@@ -228,16 +224,14 @@ async def step_new_email(message: Message, state: FSMContext):
         return
     email = message.text.strip()
     await state.update_data(new_email=email)
-    data = await state.get_data()
-    r = post_request(SEND_CODE_URL, build_payload(data, email, "new"))
-    ok, msg = check_moonton(r)
-    if not ok:
-        await message.answer(
-            f"❌ Не удалось отправить код на новый Email: {msg}\n"
-            "Введите новый Email ещё раз:"
-        )
-        return
-    await message.answer("✅ Код отправлен. 4/4 Введите код с нового Email:")
+
+    r = await async_request("POST", BINDING_URL, {"email": email, "type": "new"})
+    logging.info("Binding probe (new): %s", format_resp(r))
+
+    await message.answer(
+        f"Диагностика binding: {format_resp(r)}\n\n"
+        "4/4 Введите код с нового Email:"
+    )
     await state.set_state(Flow.new_code)
 
 
@@ -245,44 +239,51 @@ async def step_new_email(message: Message, state: FSMContext):
 async def step_new_code(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
-    new_code = message.text.strip()
-    await state.update_data(new_code=new_code)
+    code2 = message.text.strip()
+    await state.update_data(new_code=code2)
     data = await state.get_data()
 
     payload = {
         "old_email": data.get("old_email"),
         "old_code": data.get("old_code"),
         "new_email": data.get("new_email"),
-        "new_code": new_code,
+        "new_code": code2,
     }
-    if data.get("user_id"):
-        payload["user_id"] = data["user_id"]
-    if data.get("zone_id"):
-        payload["zone_id"] = data["zone_id"]
 
-    r = post_request(f"{ACCOUNT_URL}/api/changeEmail", payload)
-    status = f"HTTP {r.status_code}: {r.text[:200]}" if r is not None else "нет связи"
+    r = await async_request("POST", f"{BINDING_URL}/email/change", payload)
+    resp_text = format_resp(r)
 
     report = (
         "📥 Заявка на смену Email:\n"
-        f"User ID: {data.get('user_id')}\n"
-        f"Zone ID: {data.get('zone_id')}\n"
-        f"Старый: {data.get('old_email')}\n"
-        f"Код 1: {data.get('old_code')}\n"
-        f"Новый: {data.get('new_email')}\n"
-        f"Код 2: {new_code}\n"
-        f"Ответ API: {status}"
+        f"Старый: {payload['old_email']}\n"
+        f"Код 1: {payload['old_code']}\n"
+        f"Новый: {payload['new_email']}\n"
+        f"Код 2: {payload['new_code']}\n"
+        f"Ответ binding: {resp_text}"
     )
     await message.bot.send_message(ADMIN_ID, report)
-    await message.answer("✅ Данные приняты и переданы администратору.", reply_markup=main_menu())
+    await message.answer("✅ Данные и диагностика переданы администратору.", reply_markup=main_menu())
     await state.clear()
 
 
-# ---------------- ОТВЯЗКА ----------------
+# ---------- Отвязка ----------
 
-async def start_unbind_flow(message: Message, state: FSMContext):
+@router.callback_query(F.data == "menu_unbind")
+async def cb_unbind(cb: CallbackQuery, state: FSMContext):
+    if not is_allowed(cb):
+        return
+    await cb.answer()
     await state.clear()
-    await message.answer("Введите платформу для отвязки (vk, google, facebook, tiktok):")
+    await cb.message.answer("Введите платформу (vk, google, facebook, apple, tiktok):")
+    await state.set_state(Flow.platform)
+
+
+@router.message(Command("unbind"))
+async def cmd_unbind(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
+    await state.clear()
+    await message.answer("Введите платформу (vk, google, facebook, apple, tiktok):")
     await state.set_state(Flow.platform)
 
 
@@ -291,13 +292,14 @@ async def step_unbind(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
     platform = message.text.strip().lower()
-    r = post_request(f"{ACCOUNT_URL}/api/unbind", {"platform": platform})
-    status = f"HTTP {r.status_code}: {r.text[:200]}" if r is not None else "нет связи"
+    r = await async_request("POST", f"{BINDING_URL}/unbind", {"platform": platform})
+    resp_text = format_resp(r)
+
     await message.bot.send_message(
         ADMIN_ID,
-        f"📥 Заявка на отвязку: {platform}\nОтвет API: {status}",
+        f"📥 Заявка на отвязку: {platform}\nОтвет binding: {resp_text}",
     )
-    await message.answer("✅ Заявка на отвязку передана администратору.", reply_markup=main_menu())
+    await message.answer("✅ Заявка и диагностика переданы администратору.", reply_markup=main_menu())
     await state.clear()
 
 
