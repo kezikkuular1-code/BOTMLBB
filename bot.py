@@ -8,8 +8,9 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Message
 
-API_TOKEN = "9050444334:AAGslYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
+API_TOKEN = "9050444334:AAGsIYX7dEJai2Mzeb8j19LkDM9W-c6skdg"
 ADMIN_ID = 8356074979
+ALLOWED_IDS = [8356074979]  # кому можно пользоваться ботом
 
 logging.basicConfig(level=logging.INFO)
 router = Router()
@@ -25,6 +26,10 @@ HEADERS = {
 
 session = requests.Session()
 session.headers.update(HEADERS)
+
+
+def is_allowed(message: Message) -> bool:
+    return message.from_user.id in ALLOWED_IDS
 
 
 def post_request(url, payload):
@@ -47,12 +52,16 @@ class Flow(StatesGroup):
 
 @router.message(Command("start"))
 async def cmd_start(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     await message.answer("1/4 Введите текущий Email:")
     await state.set_state(Flow.old_email)
 
 
 @router.message(Flow.old_email)
 async def step_old_email(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     email = message.text.strip()
     await state.update_data(old_email=email)
 
@@ -65,6 +74,8 @@ async def step_old_email(message: Message, state: FSMContext):
 
 @router.message(Flow.old_code)
 async def step_old_code(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     await state.update_data(old_code=message.text.strip())
     await message.answer("3/4 Введите новый Email:")
     await state.set_state(Flow.new_email)
@@ -72,6 +83,8 @@ async def step_old_code(message: Message, state: FSMContext):
 
 @router.message(Flow.new_email)
 async def step_new_email(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     email = message.text.strip()
     await state.update_data(new_email=email)
 
@@ -84,6 +97,8 @@ async def step_new_email(message: Message, state: FSMContext):
 
 @router.message(Flow.new_code)
 async def step_new_code(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     new_code = message.text.strip()
     await state.update_data(new_code=new_code)
     data = await state.get_data()
@@ -118,12 +133,16 @@ async def step_new_code(message: Message, state: FSMContext):
 
 @router.message(Command("unbind"))
 async def cmd_unbind(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     await message.answer("Введите платформу для отвязки (vk, google, facebook, tiktok):")
     await state.set_state(Flow.platform)
 
 
 @router.message(Flow.platform)
 async def step_unbind(message: Message, state: FSMContext):
+    if not is_allowed(message):
+        return
     platform = message.text.strip().lower()
 
     r = post_request(f"{ACCOUNT_URL}/api/unbind", {"platform": platform})
