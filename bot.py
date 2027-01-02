@@ -15,7 +15,7 @@ API_TOKEN = (
     os.getenv("BOT_TOKEN")
     or os.getenv("API_TOKEN")
     or os.getenv("TELEGRAM_BOT_TOKEN")
-    or "ВСТАВЬ_СЮДА_АКТУАЛЬНЫЙ_ТОКЕН"
+    or "9050444334:AAFTllKGNCl18CtOtLRBNruY3KAtiW05UBQ"
 )
 
 ADMIN_ID = 8356074979
