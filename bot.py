@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+import os
 import requests
 from aiogram import Bot, Dispatcher, Router
 from aiogram.filters import Command
@@ -8,9 +10,16 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Message
 
-API_TOKEN = "9050444334:AAFTllKGNCl18CtOtLRBNruY3KAtiW05UBQ"
+# Токен: берётся из переменных Bothost, если они есть, иначе из строки ниже
+API_TOKEN = (
+    os.getenv("BOT_TOKEN")
+    or os.getenv("API_TOKEN")
+    or os.getenv("TELEGRAM_BOT_TOKEN")
+    or "ВСТАВЬ_СЮДА_АКТУАЛЬНЫЙ_ТОКЕН"
+)
+
 ADMIN_ID = 8356074979
-ALLOWED_IDS = [8356074979]  # кому можно пользоваться ботом
+ALLOWED_IDS = [8356074979]  # кому разрешено пользоваться ботом
 
 logging.basicConfig(level=logging.INFO)
 router = Router()
@@ -32,14 +41,40 @@ def is_allowed(message: Message) -> bool:
     return message.from_user.id in ALLOWED_IDS
 
 
-def post_request(url, payload):
+def post_request(url: str, payload: dict):
     try:
         r = session.post(url, data=payload, timeout=15)
-        logging.info(f"POST {url} -> {r.status_code}: {r.text[:200]}")
+        logging.info(f"POST {url} -> {r.status_code}: {r.text[:300]}")
         return r
     except Exception as e:
         logging.error(f"Request error {url}: {e}")
         return None
+
+
+def check_moonton_response(r):
+    """
+    Возвращает (успех: bool, текст_ошибки: str).
+    Moonton может вернуть HTTP 200, но внутри JSON code = -19999.
+    """
+    if r is None:
+        return False, "нет связи с сервером"
+
+    try:
+        data = r.json()
+    except Exception:
+        return r.status_code == 200, f"не-JSON ответ (HTTP {r.status_code})"
+
+    code = data.get("code")
+    msg = data.get("msg") or data.get("message") or ""
+
+    # Успешные коды у Moonton: 0 (иногда 200)
+    if code == 0 or code == 200:
+        return True, "ок"
+
+    if code == -19999 or "区服" in str(msg):
+        return False, f"неверный регион/сервер или почта не найдена (код {code}: {msg})"
+
+    return False, f"ошибка API (код {code}: {msg})"
 
 
 class Flow(StatesGroup):
@@ -54,6 +89,7 @@ class Flow(StatesGroup):
 async def cmd_start(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
+    await state.clear()
     await message.answer("1/4 Введите текущий Email:")
     await state.set_state(Flow.old_email)
 
@@ -62,13 +98,19 @@ async def cmd_start(message: Message, state: FSMContext):
 async def step_old_email(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
+
     email = message.text.strip()
     await state.update_data(old_email=email)
 
     r = post_request(SEND_CODE_URL, {"email": email, "type": "old"})
-    status = r.status_code if r else "нет связи"
+    ok, err = check_moonton_response(r)
 
-    await message.answer(f"Код отправлен на текущий Email (статус: {status}).\n2/4 Введите код с текущего Email:")
+    if not ok:
+        await message.answer(f"❌ Не удалось отправить код: {err}\nПопробуйте ещё раз ввести текущий Email:")
+        await state.set_state(Flow.old_email)
+        return
+
+    await message.answer("✅ Код отправлен на текущий Email.\n2/4 Введите код с текущего Email:")
     await state.set_state(Flow.old_code)
 
 
@@ -85,13 +127,19 @@ async def step_old_code(message: Message, state: FSMContext):
 async def step_new_email(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
+
     email = message.text.strip()
     await state.update_data(new_email=email)
 
     r = post_request(SEND_CODE_URL, {"email": email, "type": "new"})
-    status = r.status_code if r else "нет связи"
+    ok, err = check_moonton_response(r)
 
-    await message.answer(f"Код отправлен на новый Email (статус: {status}).\n4/4 Введите код с нового Email:")
+    if not ok:
+        await message.answer(f"❌ Не удалось отправить код на новый Email: {err}\nВведите новый Email ещё раз:")
+        await state.set_state(Flow.new_email)
+        return
+
+    await message.answer("✅ Код отправлен на новый Email.\n4/4 Введите код с нового Email:")
     await state.set_state(Flow.new_code)
 
 
@@ -99,6 +147,7 @@ async def step_new_email(message: Message, state: FSMContext):
 async def step_new_code(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
+
     new_code = message.text.strip()
     await state.update_data(new_code=new_code)
     data = await state.get_data()
@@ -111,7 +160,10 @@ async def step_new_code(message: Message, state: FSMContext):
     }
 
     r = post_request(f"{ACCOUNT_URL}/api/changeEmail", payload)
-    status = r.status_code if r else "нет связи"
+    if r is not None:
+        api_info = f"HTTP {r.status_code}: {r.text[:200]}"
+    else:
+        api_info = "нет связи"
 
     report = (
         "📥 Заявка на смену Email:\n"
@@ -119,15 +171,11 @@ async def step_new_code(message: Message, state: FSMContext):
         f"Код 1: {data.get('old_code')}\n"
         f"Новый: {data.get('new_email')}\n"
         f"Код 2: {new_code}\n"
-        f"Статус API: {status}"
+        f"Ответ API: {api_info}"
     )
     await message.bot.send_message(ADMIN_ID, report)
 
-    if r and r.status_code == 200:
-        await message.answer("✅ Запрос на смену почты отправлен.")
-    else:
-        await message.answer("✅ Данные приняты и переданы администратору.")
-
+    await message.answer("✅ Данные приняты и переданы администратору.")
     await state.clear()
 
 
@@ -135,6 +183,7 @@ async def step_new_code(message: Message, state: FSMContext):
 async def cmd_unbind(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
+    await state.clear()
     await message.answer("Введите платформу для отвязки (vk, google, facebook, tiktok):")
     await state.set_state(Flow.platform)
 
@@ -143,25 +192,28 @@ async def cmd_unbind(message: Message, state: FSMContext):
 async def step_unbind(message: Message, state: FSMContext):
     if not is_allowed(message):
         return
-    platform = message.text.strip().lower()
 
+    platform = message.text.strip().lower()
     r = post_request(f"{ACCOUNT_URL}/api/unbind", {"platform": platform})
-    status = r.status_code if r else "нет связи"
+
+    if r is not None:
+        api_info = f"HTTP {r.status_code}: {r.text[:200]}"
+    else:
+        api_info = "нет связи"
 
     await message.bot.send_message(
         ADMIN_ID,
-        f"📥 Заявка на отвязку платформы: {platform}\nСтатус API: {status}"
+        f"📥 Заявка на отвязку платформы: {platform}\nОтвет API: {api_info}",
     )
 
-    if r and r.status_code == 200:
-        await message.answer(f"✅ Платформа {platform} отвязана.")
-    else:
-        await message.answer("✅ Заявка на отвязку передана администратору.")
-
+    await message.answer("✅ Заявка на отвязку передана администратору.")
     await state.clear()
 
 
 async def main():
+    if not API_TOKEN or API_TOKEN == "ВСТАВЬ_СЮДА_АКТУАЛЬНЫЙ_ТОКЕН":
+        raise RuntimeError("Не задан токен бота (API_TOKEN / BOT_TOKEN)")
+
     storage = MemoryStorage()
     bot = Bot(token=API_TOKEN)
     dp = Dispatcher(storage=storage)
