@@ -22,7 +22,7 @@ async def cmd_start(message: Message):
             [
                 InlineKeyboardButton(
                     text="📧 Сменить Email аккаунта",
-                    web_app=WebAppInfo(                        url=url="https://kezikkuular1-code.github.io/BOTMLBB/index.html",
+                    web_app=WebAppInfo(                        url="https://kezikkuular1-code.github.io/BOTMLBB/index.html",
                     ),
                 )
             ]
