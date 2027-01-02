@@ -53,7 +53,7 @@ class Flow(StatesGroup):
     platform = State()
 
 
-# ---------- БЫСТРАЯ ДИАГНОСТИКА ----------
+# ---------- ДИАГНОСТИКА ----------
 
 DIAG_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
@@ -71,20 +71,20 @@ DIAG_URLS = [
 
 def _sync_diag(url: str) -> str:
     try:
-        r = requests.get(url, headers=DIAG_HEADERS, timeout=5, allow_redirects=False)
+        r = requests.get(
+            url,
+            headers=DIAG_HEADERS,
+            timeout=(3, 5),
+            allow_redirects=False,
+        )
         loc = r.headers.get("Location", "-")
-        body = (r.text or "")[:120].replace("\n", " ").replace("\r", " ")
+        body = (r.text or "")[:100].replace("\n", " ").replace("\r", " ")
         return f"{url}\nHTTP {r.status_code} | Location: {loc}\nBody: {body}"
     except Exception as e:
-        return f"{url}\nERROR: {e}"
+        return f"{url}\nERROR: {type(e).__name__}: {e}"
 
 
-async def async_diag() -> str:
-    results = await asyncio.gather(*[asyncio.to_thread(_sync_diag, u) for u in DIAG_URLS])
-    return "\n\n".join(results)
-
-
-# ---------- МЕНЮ / КОМАНДЫ ----------
+# ---------- КОМАНДЫ И МЕНЮ ----------
 
 @router.message(Command("start"))
 async def cmd_start(message: Message, state: FSMContext):
@@ -123,9 +123,15 @@ async def cmd_cancel(message: Message, state: FSMContext):
 async def cmd_diag(message: Message):
     if not is_allowed(message):
         return
-    await message.answer("🩺 Проверяю домены (таймаут 5с)...")
-    report = await async_diag()
-    await message.answer(report[:4000])
+    await message.answer("🩺 Проверяю по одному домену...")
+    for url in DIAG_URLS:
+        await message.answer(f"⏳ Проверяю: {url}")
+        try:
+            res = await asyncio.wait_for(asyncio.to_thread(_sync_diag, url), timeout=7)
+        except asyncio.TimeoutError:
+            res = f"{url}\nTIMEOUT (>7 сек): DNS или сеть Bothost не отвечает"
+        logging.info("DIAG: %s", res)
+        await message.answer(res[:1500])
 
 
 @router.callback_query(F.data == "menu_diag")
@@ -133,9 +139,7 @@ async def cb_diag(cb: CallbackQuery):
     if not is_allowed(cb):
         return
     await cb.answer()
-    await cb.message.answer("🩺 Проверяю домены (таймаут 5с)...")
-    report = await async_diag()
-    await cb.message.answer(report[:4000])
+    await cmd_diag(cb.message)
 
 
 @router.callback_query(F.data == "menu_help")
